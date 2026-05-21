@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Node,
   Edge,
@@ -10,16 +11,73 @@ import {
   OnEdgesChange,
   OnConnect,
   addEdge,
-  Connection
+  Connection,
+  NodeMouseHandler
 } from 'reactflow';
-import Canvas from '@/components/Canvas';
 import Sidebar from '@/components/Sidebar';
-import { AIConfig } from '@/lib/ai/provider';
+import type { AIConfig, AIProviderType, DiagramData, DiagramNodeData } from '@/lib/ai/provider';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Terminal, X, Trash2, Sparkles } from 'lucide-react';
 import { getLayoutedElements } from '@/lib/utils/layout';
 
-const initialNodes: Node[] = [
+const Canvas = dynamic(() => import('@/components/Canvas'), {
+  ssr: false,
+  loading: () => <div style={{ width: '100%', height: '100%', background: 'var(--bg-color)' }} />,
+});
+
+type AppNode = Node<DiagramNodeData>;
+
+const defaultConfig: AIConfig = {
+  provider: 'gemini',
+  modelName: 'gemini-1.5-flash',
+  apiKey: ''
+};
+
+const aiProviders: AIProviderType[] = [
+  'gemini',
+  'ollama',
+  'anthropic',
+  'groq',
+  'nvidia',
+  'perplexity',
+  'mistral',
+  'together',
+  'openrouter',
+  'custom-openai',
+];
+
+function isAIProviderType(value: unknown): value is AIProviderType {
+  return typeof value === 'string' && aiProviders.includes(value as AIProviderType);
+}
+
+function getInitialConfig(): AIConfig {
+  if (typeof window === 'undefined') {
+    return defaultConfig;
+  }
+
+  const saved = localStorage.getItem('spirit-arc-config');
+  if (!saved) {
+    return defaultConfig;
+  }
+
+  try {
+    const parsed = JSON.parse(saved) as Partial<AIConfig>;
+    return {
+      ...defaultConfig,
+      ...parsed,
+      provider: isAIProviderType(parsed.provider) ? parsed.provider : defaultConfig.provider,
+      modelName: typeof parsed.modelName === 'string' ? parsed.modelName : defaultConfig.modelName,
+    };
+  } catch {
+    return defaultConfig;
+  }
+}
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "Generation failed";
+}
+
+const initialNodes: AppNode[] = [
   {
     id: 'hero',
     data: { label: '🚀 Spirit Arc' },
@@ -37,30 +95,14 @@ const initialNodes: Node[] = [
 ];
 
 export default function Home() {
-  const [nodes, setNodes] = useState<Node[]>(initialNodes);
+  const [nodes, setNodes] = useState<AppNode[]>(initialNodes);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [layoutDirection, setLayoutDirection] = useState<'TB' | 'LR'>('TB');
   const [reasoning, setReasoning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [config, setConfig] = useState<AIConfig>({
-    provider: 'gemini',
-    modelName: 'gemini-1.5-flash',
-    apiKey: ''
-  });
-
-  // Load config from localStorage on mount
-  useEffect(() => {
-    const saved = localStorage.getItem('spirit-arc-config');
-    if (saved) {
-      try {
-        setConfig(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to load config");
-      }
-    }
-  }, []);
+  const [config, setConfig] = useState<AIConfig>(getInitialConfig);
 
   // Save config to localStorage when it changes
   useEffect(() => {
@@ -85,7 +127,7 @@ export default function Home() {
   const handleGenerate = async (prompt: string) => {
     try {
       setIsLoading(true);
-      console.log("Generating architecture for:", prompt);
+      setError(null);
 
       const response = await fetch('/api/generate', {
         method: 'POST',
@@ -96,7 +138,7 @@ export default function Home() {
       const contentType = response.headers.get("content-type");
       if (!response.ok) {
         if (contentType && contentType.includes("application/json")) {
-          const err = await response.json();
+          const err = await response.json() as { error?: string };
           throw new Error(err.error || "Generation failed");
         } else {
           throw new Error(`Server Error (${response.status}): The AI service is currently unavailable or returned an invalid response.`);
@@ -107,15 +149,16 @@ export default function Home() {
         throw new Error("Invalid response format from server. Please try again.");
       }
 
-      const data = await response.json();
+      const data = await response.json() as DiagramData;
       
       if (data.reasoning) {
         setReasoning(data.reasoning);
       }
 
       // Process nodes and edges with auto-layout
-      const rawNodes = data.nodes.map((n: any) => ({
+      const rawNodes: AppNode[] = data.nodes.map((n) => ({
         ...n,
+        position: n.position || { x: 0, y: 0 },
         style: n.style || {
           background: 'var(--surface-color)',
           color: 'white',
@@ -134,8 +177,8 @@ export default function Home() {
       setNodes(layoutedNodes);
       setEdges(layoutedEdges);
 
-    } catch (error: any) {
-      setError(error.message);
+    } catch (error: unknown) {
+      setError(getErrorMessage(error));
     } finally {
       setIsLoading(false);
     }
@@ -143,7 +186,7 @@ export default function Home() {
 
   const handleAddNode = (type: string) => {
     const id = `${type}-${Date.now()}`;
-    const newNode: Node = {
+    const newNode: AppNode = {
       id,
       type,
       position: { x: Math.random() * 400, y: Math.random() * 400 },
@@ -170,9 +213,9 @@ export default function Home() {
     }
   };
 
-  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
+  const [selectedNode, setSelectedNode] = useState<AppNode | null>(null);
 
-  const onNodeClick = useCallback((_: any, node: Node) => {
+  const onNodeClick: NodeMouseHandler = useCallback((_, node) => {
     setSelectedNode(node);
   }, []);
 
@@ -375,7 +418,7 @@ export default function Home() {
                 <div className="sparkle-icon">
                   <Sparkles size={28} color="var(--primary-color)" />
                 </div>
-                <h3>Let's Refine Your Vision</h3>
+                <h3>Let&apos;s Refine Your Vision</h3>
                 <button className="close-error" onClick={() => setError(null)}>
                   <X size={20} />
                 </button>
@@ -386,13 +429,13 @@ export default function Home() {
                   Using Provider: <span className="highlight">{config.provider}</span> ({config.modelName})
                 </div>
                 <p className="error-description">
-                  "{error}"
+                  &quot;{error}&quot;
                 </p>
                 <p className="guidance-text">
                   {error.includes("404") ? (
                     <span>It looks like the <b>AI service endpoint</b> was not found. Please check your <b>Model Name</b> and <b>Base URL</b> in the settings.</span>
                   ) : (
-                    <span>Your request is a great start! To build a precise architecture, try adding specific components like <b>"Redis cache," "PostgreSQL,"</b> or <b>"Auth service."</b></span>
+                    <span>Your request is a great start! To build a precise architecture, try adding specific components like <b>&quot;Redis cache,&quot; &quot;PostgreSQL,&quot;</b> or <b>&quot;Auth service.&quot;</b></span>
                   )}
                 </p>
 
@@ -422,7 +465,7 @@ export default function Home() {
 
               <div className="error-footer">
                 <button className="retry-btn glow-hover" onClick={() => setError(null)}>
-                  I'll write a better prompt
+                  I&apos;ll write a better prompt
                 </button>
               </div>
             </motion.div>

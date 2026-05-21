@@ -13,24 +13,24 @@
     "@types/dagre": "^0.7.54",
     "@types/jszip": "^3.4.0",
     "dagre": "^0.8.5",
-    "framer-motion": "^12.38.0",
+    "framer-motion": "^12.39.0",
     "jszip": "^3.10.1",
-    "lucide-react": "^1.14.0",
-    "next": "16.2.4",
+    "lucide-react": "^1.16.0",
+    "next": "16.2.6",
     "ollama": "^0.6.3",
-    "openai": "^6.36.0",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
+    "openai": "^6.38.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
     "reactflow": "^11.11.4"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
+    "@tailwindcss/postcss": "^4.3.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.4",
-    "tailwindcss": "^4",
+    "eslint-config-next": "16.2.6",
+    "tailwindcss": "^4.3.0",
     "typescript": "^5"
   }
 }

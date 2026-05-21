@@ -11,11 +11,21 @@ export interface AIConfig {
   modelName: string;
 }
 
+export interface DiagramNodeData {
+  label: string;
+  category?: string;
+  status?: string;
+  code?: string;
+  filename?: string;
+  [key: string]: unknown;
+}
+
 export interface DiagramNode {
   id: string;
   type: string;
-  data: { label: string };
-  position: { x: number; y: number };
+  data: DiagramNodeData;
+  position?: { x: number; y: number };
+  style?: Record<string, string | number>;
 }
 
 export interface DiagramEdge {
@@ -143,7 +153,6 @@ async function generateOpenAI(prompt: string, systemPrompt: string, config: AICo
   const openai = new OpenAI({
     apiKey: config.apiKey || 'no-key',
     baseURL: config.baseUrl,
-    dangerouslyAllowBrowser: true,
     timeout: 50000 // 50 seconds timeout
   });
 
@@ -169,7 +178,6 @@ async function generateAnthropic(prompt: string, systemPrompt: string, config: A
       "Content-Type": "application/json",
       "x-api-key": config.apiKey,
       "anthropic-version": "2023-06-01",
-      "dangerously-allow-browser": "true" // Note: Usually proxy is needed, but we'll try for local dev
     },
     body: JSON.stringify({
       model: config.modelName || "claude-3-5-sonnet-20240620",
@@ -240,8 +248,8 @@ function parseAIResponse(text: string): DiagramData {
     }
 
     return parsed as DiagramData;
-  } catch (e: any) {
-    console.warn("JSON Parse Failed, attempting aggressive recovery...", e);
+  } catch (error: unknown) {
+    console.warn("JSON Parse Failed, attempting aggressive recovery...", error);
 
     try {
       // Final attempt: regex match for anything resembling the nodes array
