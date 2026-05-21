@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback } from 'react';
+import React from 'react';
 import ReactFlow, { 
   Background, 
   Controls, 
@@ -9,14 +9,12 @@ import ReactFlow, {
   Edge,
   OnNodesChange,
   OnEdgesChange,
-  applyNodeChanges,
-  applyEdgeChanges,
-  Connection,
-  addEdge,
-  OnConnect
+  OnConnect,
+  NodeMouseHandler
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import CustomNode from './CustomNode';
+import type { DiagramNodeData } from '@/lib/ai/provider';
 
 const nodeTypes = {
   custom: CustomNode,
@@ -29,8 +27,6 @@ const nodeTypes = {
   'cloud-service': CustomNode,
 };
 
-const initialEdges: Edge[] = [];
-
 export default function Canvas({ 
   nodes, 
   edges, 
@@ -40,22 +36,14 @@ export default function Canvas({
   onNodeClick,
   onPaneClick
 }: {
-  nodes: Node[],
+  nodes: Node<DiagramNodeData>[],
   edges: Edge[],
   onNodesChange: OnNodesChange,
   onEdgesChange: OnEdgesChange,
   onConnect: OnConnect,
-  onNodeClick: (_: any, node: Node) => void,
+  onNodeClick: NodeMouseHandler,
   onPaneClick: () => void
 }) {
-  const [isMounted, setIsMounted] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  if (!isMounted) return <div style={{ width: '100%', height: '100%', background: 'var(--bg-color)' }} />;
-
   return (
     <div style={{ width: '100%', height: '100%' }}>
       <ReactFlow

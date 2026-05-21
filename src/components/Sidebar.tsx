@@ -11,19 +11,17 @@ import {
   X,
   ChevronDown,
   ChevronUp,
-  Plus,
   FileCode,
   Download,
   Database,
   Layers,
   Layout,
   Archive,
-  Terminal,
   Minimize2,
   Heart
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AIConfig } from '@/lib/ai/provider';
+import type { AIConfig, AIProviderType, DiagramNodeData } from '@/lib/ai/provider';
 import { Node, Edge } from 'reactflow';
 import JSZip from 'jszip';
 
@@ -44,7 +42,7 @@ export default function Sidebar({
   onReset: () => void;
   config: AIConfig;
   setConfig: (config: AIConfig) => void;
-  nodes: Node[];
+  nodes: Node<DiagramNodeData>[];
   edges: Edge[];
   onAddNode: (type: string) => void;
   reasoning: string | null;
@@ -57,6 +55,10 @@ export default function Sidebar({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isToolsCollapsed, setIsToolsCollapsed] = useState(false);
   const [isConfigCollapsed, setIsConfigCollapsed] = useState(true);
+
+  const setProvider = (provider: AIProviderType) => {
+    setConfig({ ...config, provider });
+  };
 
   const handleGenerate = () => {
     if (!prompt.trim()) return;
@@ -178,7 +180,7 @@ export default function Sidebar({
                     <label className="text-[10px] uppercase font-bold text-white/30 mb-1 block">Provider</label>
                     <select
                       value={config.provider}
-                      onChange={e => setConfig({ ...config, provider: e.target.value as any })}
+                      onChange={e => setProvider(e.target.value as AIProviderType)}
                       className="w-full bg-white/5 border border-white/10 rounded-lg p-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-500/50"
                     >
                       <option value="gemini">Google Gemini</option>
@@ -281,7 +283,7 @@ export default function Sidebar({
                       <span className="text-[10px] uppercase tracking-widest font-bold">Thought Process</span>
                     </div>
                     <p className="text-xs text-white/70 italic leading-relaxed max-h-[100px] overflow-y-auto pr-2 custom-scrollbar">
-                      "{reasoning}"
+                      &quot;{reasoning}&quot;
                     </p>
                   </div>
                 )}
@@ -394,7 +396,7 @@ export default function Sidebar({
                   <label>Provider</label>
                   <select
                     value={config.provider}
-                    onChange={e => setConfig({ ...config, provider: e.target.value as any })}
+                    onChange={e => setProvider(e.target.value as AIProviderType)}
                     className="provider-select"
                   >
                     <option value="gemini">Google Gemini</option>

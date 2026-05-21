@@ -1,8 +1,9 @@
 import React, { memo } from 'react';
 import { Handle, Position, NodeProps } from 'reactflow';
-import { Edit3, Database, Layers, Layout, Archive, Cpu, Cloud, Zap } from 'lucide-react';
+import { Edit3, Database, Layers, Layout, Archive, Cpu, Cloud, Zap, LucideIcon } from 'lucide-react';
+import type { DiagramNodeData } from '@/lib/ai/provider';
 
-const icons: Record<string, any> = {
+const icons: Record<string, LucideIcon> = {
   service: Layers,
   database: Database,
   'api-gateway': Layout,
@@ -12,7 +13,7 @@ const icons: Record<string, any> = {
   'cloud-service': Cloud,
 };
 
-const CustomNode = ({ data, type, selected }: NodeProps) => {
+const CustomNode = ({ data, type, selected }: NodeProps<DiagramNodeData>) => {
   const Icon = icons[type || 'service'] || Layers;
 
   return (
