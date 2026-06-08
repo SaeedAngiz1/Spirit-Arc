@@ -15,7 +15,16 @@ import {
   NodeMouseHandler
 } from 'reactflow';
 import Sidebar from '@/components/Sidebar';
-import type { AIConfig, AIProviderType, DiagramData, DiagramNodeData } from '@/lib/ai/provider';
+import type { AIConfig, AIProviderType, DiagramData, DiagramEdge, DiagramNode, DiagramNodeData } from '@/lib/ai/provider';
+import {
+  ACTIVE_PROJECT_STORAGE_KEY,
+  PROJECTS_STORAGE_KEY,
+  createProjectSnapshot,
+  parseStoredProjects,
+  sortProjectSnapshots,
+  updateProjectSnapshot,
+  type ProjectSnapshot,
+} from '@/lib/projects/local';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Terminal, X, Trash2, Sparkles } from 'lucide-react';
 import { getLayoutedElements } from '@/lib/utils/layout';
@@ -80,7 +89,7 @@ function getErrorMessage(error: unknown) {
 const initialNodes: AppNode[] = [
   {
     id: 'hero',
-    data: { label: '🚀 Spirit Arc' },
+    data: { label: 'Spirit Arc' },
     position: { x: 250, y: 150 },
     style: {
       background: 'var(--primary-color)',
@@ -94,20 +103,102 @@ const initialNodes: AppNode[] = [
   }
 ];
 
+const defaultProjectName = 'Architecture Studio';
+
+function getInitialProjectState(): {
+  projects: ProjectSnapshot[];
+  activeProject: ProjectSnapshot | null;
+} {
+  if (typeof window === 'undefined') {
+    return { projects: [], activeProject: null };
+  }
+
+  const projects = parseStoredProjects(localStorage.getItem(PROJECTS_STORAGE_KEY));
+  const activeProjectId = localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY);
+  const activeProject =
+    projects.find((project) => project.id === activeProjectId) ||
+    projects[0] ||
+    null;
+
+  return { projects, activeProject };
+}
+
+function toDiagramNodes(nodes: AppNode[]): DiagramNode[] {
+  return nodes.map((node) => {
+    const style = Object.fromEntries(
+      Object.entries(node.style || {}).filter(([, value]) => typeof value === 'string' || typeof value === 'number')
+    ) as Record<string, string | number>;
+
+    return {
+      id: node.id,
+      type: node.type || 'custom',
+      data: node.data,
+      position: node.position,
+      ...(Object.keys(style).length > 0 ? { style } : {}),
+    };
+  });
+}
+
+function toDiagramEdges(edges: Edge[]): DiagramEdge[] {
+  return edges.map((edge) => ({
+    id: edge.id,
+    source: edge.source,
+    target: edge.target,
+    label: typeof edge.label === 'string' ? edge.label : undefined,
+  }));
+}
+
+function createGraphSnapshot(nodes: AppNode[], edges: Edge[], reasoning: string | null) {
+  return {
+    nodes: toDiagramNodes(nodes),
+    edges: toDiagramEdges(edges),
+    reasoning: reasoning || "",
+  };
+}
+
 export default function Home() {
-  const [nodes, setNodes] = useState<AppNode[]>(initialNodes);
-  const [edges, setEdges] = useState<Edge[]>([]);
+  const [initialProjectState] = useState(getInitialProjectState);
+  const [nodes, setNodes] = useState<AppNode[]>(
+    initialProjectState.activeProject ? initialProjectState.activeProject.nodes as AppNode[] : initialNodes
+  );
+  const [edges, setEdges] = useState<Edge[]>(
+    initialProjectState.activeProject ? initialProjectState.activeProject.edges as Edge[] : []
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [layoutDirection, setLayoutDirection] = useState<'TB' | 'LR'>('TB');
-  const [reasoning, setReasoning] = useState<string | null>(null);
+  const [reasoning, setReasoning] = useState<string | null>(
+    initialProjectState.activeProject?.reasoning || null
+  );
   const [error, setError] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [config, setConfig] = useState<AIConfig>(getInitialConfig);
+  const [selectedNode, setSelectedNode] = useState<AppNode | null>(null);
+  const [projects, setProjects] = useState<ProjectSnapshot[]>(initialProjectState.projects);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(
+    initialProjectState.activeProject?.id || null
+  );
+  const [projectName, setProjectName] = useState(
+    initialProjectState.activeProject?.name || defaultProjectName
+  );
+
+  const activeProject = projects.find((project) => project.id === activeProjectId) || null;
 
   // Save config to localStorage when it changes
   useEffect(() => {
     localStorage.setItem('spirit-arc-config', JSON.stringify(config));
   }, [config]);
+
+  useEffect(() => {
+    localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
+  }, [projects]);
+
+  useEffect(() => {
+    if (activeProjectId) {
+      localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId);
+    } else {
+      localStorage.removeItem(ACTIVE_PROJECT_STORAGE_KEY);
+    }
+  }, [activeProjectId]);
 
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => setNodes((nds) => applyNodeChanges(changes, nds)),
@@ -210,10 +301,9 @@ export default function Home() {
     if (confirm("Clear the entire canvas?")) {
       setNodes([]);
       setEdges([]);
+      setReasoning(null);
     }
   };
-
-  const [selectedNode, setSelectedNode] = useState<AppNode | null>(null);
 
   const onNodeClick: NodeMouseHandler = useCallback((_, node) => {
     setSelectedNode(node);
@@ -237,15 +327,70 @@ export default function Home() {
     setSelectedNode(null);
   };
 
+  const handleCreateProject = (name: string) => {
+    const project = createProjectSnapshot(name || "Untitled Project", {
+      nodes: toDiagramNodes(initialNodes),
+      edges: [],
+      reasoning: "",
+    });
+
+    setProjects((currentProjects) => sortProjectSnapshots([project, ...currentProjects]));
+    setActiveProjectId(project.id);
+    setProjectName(project.name);
+    setNodes(project.nodes as AppNode[]);
+    setEdges(project.edges as Edge[]);
+    setReasoning(null);
+    setError(null);
+    setSelectedNode(null);
+  };
+
+  const handleSaveProject = (name: string) => {
+    const graph = createGraphSnapshot(nodes, edges, reasoning);
+    const existingProject = projects.find((project) => project.id === activeProjectId);
+    const project = existingProject
+      ? updateProjectSnapshot(existingProject, graph, name || existingProject.name)
+      : createProjectSnapshot(name || projectName || defaultProjectName, graph);
+
+    setProjects((currentProjects) =>
+      sortProjectSnapshots([
+        project,
+        ...currentProjects.filter((currentProject) => currentProject.id !== project.id),
+      ])
+    );
+    setActiveProjectId(project.id);
+    setProjectName(project.name);
+  };
+
+  const handleLoadProject = (projectId: string) => {
+    const project = projects.find((candidate) => candidate.id === projectId);
+    if (!project) return;
+
+    setActiveProjectId(project.id);
+    setProjectName(project.name);
+    setNodes(project.nodes as AppNode[]);
+    setEdges(project.edges as Edge[]);
+    setReasoning(project.reasoning || null);
+    setError(null);
+    setSelectedNode(null);
+  };
+
   return (
     <main style={{ width: '100vw', height: '100vh', background: 'var(--bg-color)', display: 'flex', overflow: 'hidden', position: 'relative' }}>
       <AnimatePresence>
         {isSidebarOpen && (
           <Sidebar
+            key={activeProjectId || 'local-project'}
             onGenerate={handleGenerate}
             onReset={handleReset}
             config={config}
             setConfig={setConfig}
+            projectName={projectName}
+            roomId={activeProject?.roomId || null}
+            projects={projects}
+            activeProjectId={activeProjectId}
+            onCreateProject={handleCreateProject}
+            onSaveProject={handleSaveProject}
+            onLoadProject={handleLoadProject}
             nodes={nodes}
             edges={edges}
             onAddNode={handleAddNode}

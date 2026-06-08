@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { OpenAI } from "openai";
 import { Ollama } from "ollama";
+import { buildSpecContext, SPEC_SYSTEM_PROMPT } from "./spec";
 
 export type AIProviderType = 'gemini' | 'ollama' | 'anthropic' | 'groq' | 'nvidia' | 'perplexity' | 'mistral' | 'together' | 'openrouter' | 'custom-openai';
 
@@ -39,6 +40,45 @@ export interface DiagramData {
   nodes: DiagramNode[];
   edges: DiagramEdge[];
   reasoning: string;
+}
+
+export async function generateTechnicalSpec(diagram: DiagramData, config: AIConfig): Promise<string> {
+  const context = buildSpecContext(diagram);
+  let cleanedBaseUrl = config.baseUrl;
+
+  if (cleanedBaseUrl) {
+    cleanedBaseUrl = cleanedBaseUrl.replace(/\/+$/, "");
+    if (config.provider === "ollama") {
+      cleanedBaseUrl = cleanedBaseUrl.replace(/\/api$/, "");
+    } else if (config.provider === "custom-openai") {
+      cleanedBaseUrl = cleanedBaseUrl.replace(/\/v1$/, "");
+    }
+  }
+
+  switch (config.provider) {
+    case "gemini":
+      return generateGeminiText(context, SPEC_SYSTEM_PROMPT, config);
+    case "ollama":
+      return generateOllamaText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl });
+    case "anthropic":
+      return generateAnthropicText(context, SPEC_SYSTEM_PROMPT, config);
+    case "groq":
+      return generateOpenAIText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl || "https://api.groq.com/openai/v1" });
+    case "nvidia":
+      return generateOpenAIText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl || "https://integrate.api.nvidia.com/v1" });
+    case "perplexity":
+      return generateOpenAIText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl || "https://api.perplexity.ai" });
+    case "mistral":
+      return generateOpenAIText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl || "https://api.mistral.ai/v1" });
+    case "together":
+      return generateOpenAIText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl || "https://api.together.xyz/v1" });
+    case "openrouter":
+      return generateOpenAIText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl || "https://openrouter.ai/api/v1" });
+    case "custom-openai":
+      return generateOpenAIText(context, SPEC_SYSTEM_PROMPT, { ...config, baseUrl: cleanedBaseUrl });
+    default:
+      throw new Error(`Unsupported provider: ${config.provider}`);
+  }
 }
 
 export async function generateArchitecture(prompt: string, config: AIConfig): Promise<DiagramData> {
@@ -136,6 +176,15 @@ async function generateGemini(prompt: string, systemPrompt: string, config: AICo
   return parseAIResponse(text);
 }
 
+async function generateGeminiText(prompt: string, systemPrompt: string, config: AIConfig): Promise<string> {
+  if (!config.apiKey) throw new Error("API Key required for Gemini");
+  const genAI = new GoogleGenerativeAI(config.apiKey);
+  const model = genAI.getGenerativeModel({ model: config.modelName });
+  const result = await model.generateContent(`${systemPrompt}\n\nCanvas Context:\n${prompt}`);
+
+  return result.response.text();
+}
+
 async function generateOllama(prompt: string, systemPrompt: string, config: AIConfig): Promise<DiagramData> {
   const ollama = new Ollama({ host: config.baseUrl || 'http://localhost:11434' });
   const response = await ollama.chat({
@@ -147,6 +196,19 @@ async function generateOllama(prompt: string, systemPrompt: string, config: AICo
     format: 'json'
   });
   return parseAIResponse(response.message.content);
+}
+
+async function generateOllamaText(prompt: string, systemPrompt: string, config: AIConfig): Promise<string> {
+  const ollama = new Ollama({ host: config.baseUrl || "http://localhost:11434" });
+  const response = await ollama.chat({
+    model: config.modelName,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: prompt },
+    ],
+  });
+
+  return response.message.content;
 }
 
 async function generateOpenAI(prompt: string, systemPrompt: string, config: AIConfig): Promise<DiagramData> {
@@ -167,6 +229,24 @@ async function generateOpenAI(prompt: string, systemPrompt: string, config: AICo
   });
 
   return parseAIResponse(response.choices[0].message.content || '{}');
+}
+
+async function generateOpenAIText(prompt: string, systemPrompt: string, config: AIConfig): Promise<string> {
+  const openai = new OpenAI({
+    apiKey: config.apiKey || "no-key",
+    baseURL: config.baseUrl,
+    timeout: 50000,
+  });
+
+  const response = await openai.chat.completions.create({
+    model: config.modelName,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: prompt },
+    ],
+  });
+
+  return response.choices[0].message.content || "";
 }
 
 async function generateAnthropic(prompt: string, systemPrompt: string, config: AIConfig): Promise<DiagramData> {
@@ -194,6 +274,33 @@ async function generateAnthropic(prompt: string, systemPrompt: string, config: A
 
   const data = await response.json();
   return parseAIResponse(data.content[0].text);
+}
+
+async function generateAnthropicText(prompt: string, systemPrompt: string, config: AIConfig): Promise<string> {
+  if (!config.apiKey) throw new Error("API Key required for Anthropic");
+
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": config.apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: config.modelName || "claude-3-5-sonnet-20240620",
+      max_tokens: 4096,
+      system: systemPrompt,
+      messages: [{ role: "user", content: prompt }],
+    })
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(`Anthropic API Error: ${response.status} ${JSON.stringify(errorData)}`);
+  }
+
+  const data = await response.json();
+  return data.content[0].text;
 }
 
 function repairJSON(json: string): string {

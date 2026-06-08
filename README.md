@@ -34,6 +34,7 @@ Spirit Arc doesn't just visualize; it implements.
 *   **Auto-Layout**: Nodes are placed intelligently using a hierarchical logic.
 *   **Deep-Dive Code View**: Click any component to reveal its AI-generated source code (Express handlers, SQL schemas, etc.).
 *   **Interactive Refinement**: Add components manually (n8n style), drag them, or delete them to perfect your design.
+*   **AI Technical Specs**: Generate a Markdown technical specification from the current canvas, preview it in the sidebar, and download it for implementation handoff.
 *   **Full Project Export**: Download your entire architecture as a structured JSON or a production-ready ZIP file containing all source files and metadata.
 
 ### 4. Glassmorphism Design System
@@ -66,6 +67,11 @@ The entire experience is wrapped in a "Frosted Obsidian" aesthetic. Every compon
 2. Select your **Provider**.
 3. Enter your **API Key** (stored locally in session memory).
 4. For Ollama, ensure your base URL is set to `http://localhost:11434`.
+
+## Technical Spec Generation
+The **Generate Spec** action uses the same provider, model, base URL, and API key configured in the app. No server-side environment variable is required for this local-first flow.
+
+For Gemini, create an API key in [Google AI Studio](https://aistudio.google.com/app/apikey), choose the Gemini provider, and use a compatible model such as `gemini-1.5-flash`.
 
 ---
 

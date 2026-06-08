@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Settings as SettingsIcon,
   Cpu,
@@ -12,24 +12,38 @@ import {
   ChevronDown,
   ChevronUp,
   FileCode,
+  FileText,
   Download,
   Database,
   Layers,
   Layout,
   Archive,
   Minimize2,
-  Heart
+  Heart,
+  Loader2,
+  FolderOpen,
+  FolderPlus,
+  Save,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AIConfig, AIProviderType, DiagramNodeData } from '@/lib/ai/provider';
+import type { ProjectSnapshot } from '@/lib/projects/local';
 import { Node, Edge } from 'reactflow';
 import JSZip from 'jszip';
+import { createSpecDownloadName } from '@/lib/ai/spec';
 
 export default function Sidebar({
   onGenerate,
   onReset,
   config,
   setConfig,
+  projectName,
+  roomId,
+  projects,
+  activeProjectId,
+  onCreateProject,
+  onSaveProject,
+  onLoadProject,
   nodes,
   edges,
   onAddNode,
@@ -42,6 +56,13 @@ export default function Sidebar({
   onReset: () => void;
   config: AIConfig;
   setConfig: (config: AIConfig) => void;
+  projectName: string;
+  roomId: string | null;
+  projects: ProjectSnapshot[];
+  activeProjectId: string | null;
+  onCreateProject: (name: string) => void;
+  onSaveProject: (name: string) => void;
+  onLoadProject: (projectId: string) => void;
   nodes: Node<DiagramNodeData>[];
   edges: Edge[];
   onAddNode: (type: string) => void;
@@ -55,6 +76,13 @@ export default function Sidebar({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isToolsCollapsed, setIsToolsCollapsed] = useState(false);
   const [isConfigCollapsed, setIsConfigCollapsed] = useState(true);
+  const [specMarkdown, setSpecMarkdown] = useState<string | null>(null);
+  const [specGeneratedAt, setSpecGeneratedAt] = useState<string | null>(null);
+  const [isSpecLoading, setIsSpecLoading] = useState(false);
+  const [specError, setSpecError] = useState<string | null>(null);
+  const projectNameInputRef = useRef<HTMLInputElement>(null);
+
+  const getDraftProjectName = () => projectNameInputRef.current?.value || projectName;
 
   const setProvider = (provider: AIProviderType) => {
     setConfig({ ...config, provider });
@@ -108,6 +136,52 @@ export default function Sidebar({
     a.click();
   };
 
+  const handleGenerateSpec = async () => {
+    if (isSpecLoading || nodes.length === 0) return;
+
+    try {
+      setIsSpecLoading(true);
+      setSpecError(null);
+
+      const response = await fetch('/api/spec/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          diagram: {
+            nodes,
+            edges,
+            reasoning: reasoning || '',
+          },
+          config,
+        }),
+      });
+
+      const data = await response.json() as { markdown?: string; generatedAt?: string; error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || 'Spec generation failed');
+      }
+
+      setSpecMarkdown(data.markdown || '');
+      setSpecGeneratedAt(data.generatedAt || new Date().toISOString());
+    } catch (error: unknown) {
+      setSpecError(error instanceof Error ? error.message : 'Spec generation failed');
+    } finally {
+      setIsSpecLoading(false);
+    }
+  };
+
+  const handleDownloadMarkdown = () => {
+    if (!specMarkdown) return;
+
+    const blob = new Blob([specMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = createSpecDownloadName('Architecture Studio', specGeneratedAt ? new Date(specGeneratedAt) : new Date());
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <>
       <motion.div
@@ -139,8 +213,8 @@ export default function Sidebar({
           <div className="project-info">
             <div className="info-main">
               <p className="label">Project</p>
-              <h3 className="project-name">Architecture Studio</h3>
-              <p className="developer-tag">By Mohammad Saeed Angiz</p>
+              <h3 className="project-name">{projectName}</h3>
+              <p className="developer-tag">{roomId ? `Room: ${roomId}` : 'Local canvas workspace'}</p>
             </div>
             <button
               onClick={() => setIsToolsCollapsed(!isToolsCollapsed)}
@@ -149,6 +223,43 @@ export default function Sidebar({
             >
               {isToolsCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
             </button>
+          </div>
+
+          <div className="project-manager">
+            <p className="label">Project Workspace</p>
+            <input
+              key={activeProjectId || projectName}
+              ref={projectNameInputRef}
+              type="text"
+              defaultValue={projectName}
+              placeholder="Project name"
+              className="project-name-input"
+            />
+            <div className="project-action-row">
+              <button onClick={() => onSaveProject(getDraftProjectName())} className="project-action-btn primary" title="Save current canvas">
+                <Save size={14} />
+                Save
+              </button>
+              <button onClick={() => onCreateProject(getDraftProjectName())} className="project-action-btn" title="Create a new project">
+                <FolderPlus size={14} />
+                New
+              </button>
+            </div>
+            {projects.length > 0 && (
+              <div className="recent-projects">
+                {projects.slice(0, 4).map((project) => (
+                  <button
+                    key={project.id}
+                    onClick={() => onLoadProject(project.id)}
+                    className={`recent-project-btn ${project.id === activeProjectId ? 'active' : ''}`}
+                    title={`Open ${project.name}`}
+                  >
+                    <FolderOpen size={13} />
+                    <span>{project.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="project-info mt-2">
@@ -329,6 +440,37 @@ export default function Sidebar({
                     <FileCode size={16} />
                     Download ZIP
                   </button>
+                  <button
+                    onClick={handleGenerateSpec}
+                    className="action-btn spec mb-2"
+                    disabled={isSpecLoading || nodes.length === 0}
+                    title={nodes.length === 0 ? 'Add or generate nodes before creating a spec' : 'Generate technical spec'}
+                  >
+                    {isSpecLoading ? <Loader2 size={16} className="spin-icon" /> : <FileText size={16} />}
+                    {isSpecLoading ? 'Generating Spec' : 'Generate Spec'}
+                  </button>
+                  {(specMarkdown || specError) && (
+                    <div className="spec-panel">
+                      <div className="spec-panel-header">
+                        <div>
+                          <p className="label m-0">Technical Spec</p>
+                          {specGeneratedAt && (
+                            <span>{new Date(specGeneratedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                          )}
+                        </div>
+                        {specMarkdown && (
+                          <button onClick={handleDownloadMarkdown} className="spec-download-btn" title="Download Markdown">
+                            <Download size={13} />
+                          </button>
+                        )}
+                      </div>
+                      {specError ? (
+                        <p className="spec-error">{specError}</p>
+                      ) : (
+                        <pre className="spec-preview">{specMarkdown}</pre>
+                      )}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2 mb-2">
                     <button onClick={handleDownloadJSON} className="action-btn secondary">
                       <Download size={14} /> JSON
@@ -569,6 +711,103 @@ export default function Sidebar({
           font-size: 12px;
           color: var(--primary-color);
           font-weight: 500;
+          max-width: 210px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .project-manager {
+          background: rgba(255, 255, 255, 0.03);
+          border: 1px solid var(--border-color);
+          border-radius: 12px;
+          padding: 12px;
+        }
+
+        .project-name-input {
+          width: 100%;
+          background: var(--surface-color);
+          border: 1px solid var(--border-color);
+          border-radius: 10px;
+          color: white;
+          font-size: 13px;
+          padding: 10px;
+          outline: none;
+        }
+
+        .project-name-input:focus {
+          border-color: var(--primary-color);
+          box-shadow: 0 0 0 1px var(--primary-color);
+        }
+
+        .project-action-row {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+          margin-top: 8px;
+        }
+
+        .project-action-btn {
+          min-height: 34px;
+          border-radius: 9px;
+          border: 1px solid var(--border-color);
+          color: var(--text-secondary);
+          background: rgba(255, 255, 255, 0.04);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          font-size: 12px;
+          font-weight: 600;
+          transition: all 0.2s;
+        }
+
+        .project-action-btn:hover {
+          color: white;
+          border-color: rgba(255, 255, 255, 0.22);
+          background: rgba(255, 255, 255, 0.08);
+        }
+
+        .project-action-btn.primary {
+          color: white;
+          background: rgba(59, 130, 246, 0.18);
+          border-color: rgba(59, 130, 246, 0.32);
+        }
+
+        .recent-projects {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          margin-top: 10px;
+        }
+
+        .recent-project-btn {
+          width: 100%;
+          min-height: 32px;
+          border-radius: 9px;
+          color: var(--text-secondary);
+          background: rgba(255, 255, 255, 0.025);
+          border: 1px solid transparent;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 0 9px;
+          font-size: 12px;
+          text-align: left;
+        }
+
+        .recent-project-btn span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .recent-project-btn:hover,
+        .recent-project-btn.active {
+          color: white;
+          background: rgba(139, 92, 246, 0.12);
+          border-color: rgba(139, 92, 246, 0.25);
         }
 
         .tools-wrapper {
@@ -618,6 +857,12 @@ export default function Sidebar({
           gap: 8px;
           font-size: 14px;
           color: var(--text-secondary);
+        }
+
+        .action-btn:disabled {
+          opacity: 0.45;
+          cursor: not-allowed;
+          transform: none !important;
         }
 
         .action-btn:hover {
@@ -682,6 +927,80 @@ export default function Sidebar({
         .action-btn.secondary:hover {
           background: rgba(255, 255, 255, 0.08);
           border-color: var(--text-secondary);
+        }
+
+        .action-btn.spec {
+          background: rgba(59, 130, 246, 0.08);
+          color: #93c5fd;
+          border: 1px solid rgba(59, 130, 246, 0.18);
+          justify-content: center;
+          font-weight: 600;
+        }
+
+        .action-btn.spec:not(:disabled):hover {
+          background: rgba(59, 130, 246, 0.16);
+          color: white;
+          border-color: rgba(59, 130, 246, 0.45);
+        }
+
+        .spec-panel {
+          background: rgba(255, 255, 255, 0.03);
+          border: 1px solid var(--border-color);
+          border-radius: 12px;
+          margin-bottom: 10px;
+          overflow: hidden;
+        }
+
+        .spec-panel-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 10px 12px;
+          border-bottom: 1px solid var(--border-color);
+        }
+
+        .spec-panel-header span {
+          font-size: 10px;
+          color: var(--text-secondary);
+        }
+
+        .spec-download-btn {
+          width: 28px;
+          height: 28px;
+          border-radius: 8px;
+          color: var(--text-secondary);
+          background: rgba(255, 255, 255, 0.05);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .spec-download-btn:hover {
+          color: white;
+          background: var(--primary-color);
+        }
+
+        .spec-preview {
+          max-height: 170px;
+          overflow: auto;
+          padding: 12px;
+          color: var(--text-secondary);
+          font-size: 11px;
+          line-height: 1.5;
+          white-space: pre-wrap;
+          font-family: 'Fira Code', 'Courier New', monospace;
+        }
+
+        .spec-error {
+          padding: 12px;
+          color: #f87171;
+          font-size: 12px;
+          line-height: 1.5;
+        }
+
+        :global(.spin-icon) {
+          animation: spin 1s linear infinite;
         }
 
         .donation-btn {
