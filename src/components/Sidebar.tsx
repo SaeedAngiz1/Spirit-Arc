@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Settings as SettingsIcon,
   Cpu,
@@ -20,10 +20,14 @@ import {
   Archive,
   Minimize2,
   Heart,
-  Loader2
+  Loader2,
+  FolderOpen,
+  FolderPlus,
+  Save,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AIConfig, AIProviderType, DiagramNodeData } from '@/lib/ai/provider';
+import type { ProjectSnapshot } from '@/lib/projects/local';
 import { Node, Edge } from 'reactflow';
 import JSZip from 'jszip';
 import { createSpecDownloadName } from '@/lib/ai/spec';
@@ -33,6 +37,13 @@ export default function Sidebar({
   onReset,
   config,
   setConfig,
+  projectName,
+  roomId,
+  projects,
+  activeProjectId,
+  onCreateProject,
+  onSaveProject,
+  onLoadProject,
   nodes,
   edges,
   onAddNode,
@@ -45,6 +56,13 @@ export default function Sidebar({
   onReset: () => void;
   config: AIConfig;
   setConfig: (config: AIConfig) => void;
+  projectName: string;
+  roomId: string | null;
+  projects: ProjectSnapshot[];
+  activeProjectId: string | null;
+  onCreateProject: (name: string) => void;
+  onSaveProject: (name: string) => void;
+  onLoadProject: (projectId: string) => void;
   nodes: Node<DiagramNodeData>[];
   edges: Edge[];
   onAddNode: (type: string) => void;
@@ -62,6 +80,9 @@ export default function Sidebar({
   const [specGeneratedAt, setSpecGeneratedAt] = useState<string | null>(null);
   const [isSpecLoading, setIsSpecLoading] = useState(false);
   const [specError, setSpecError] = useState<string | null>(null);
+  const projectNameInputRef = useRef<HTMLInputElement>(null);
+
+  const getDraftProjectName = () => projectNameInputRef.current?.value || projectName;
 
   const setProvider = (provider: AIProviderType) => {
     setConfig({ ...config, provider });
@@ -192,8 +213,8 @@ export default function Sidebar({
           <div className="project-info">
             <div className="info-main">
               <p className="label">Project</p>
-              <h3 className="project-name">Architecture Studio</h3>
-              <p className="developer-tag">By Mohammad Saeed Angiz</p>
+              <h3 className="project-name">{projectName}</h3>
+              <p className="developer-tag">{roomId ? `Room: ${roomId}` : 'Local canvas workspace'}</p>
             </div>
             <button
               onClick={() => setIsToolsCollapsed(!isToolsCollapsed)}
@@ -202,6 +223,43 @@ export default function Sidebar({
             >
               {isToolsCollapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
             </button>
+          </div>
+
+          <div className="project-manager">
+            <p className="label">Project Workspace</p>
+            <input
+              key={activeProjectId || projectName}
+              ref={projectNameInputRef}
+              type="text"
+              defaultValue={projectName}
+              placeholder="Project name"
+              className="project-name-input"
+            />
+            <div className="project-action-row">
+              <button onClick={() => onSaveProject(getDraftProjectName())} className="project-action-btn primary" title="Save current canvas">
+                <Save size={14} />
+                Save
+              </button>
+              <button onClick={() => onCreateProject(getDraftProjectName())} className="project-action-btn" title="Create a new project">
+                <FolderPlus size={14} />
+                New
+              </button>
+            </div>
+            {projects.length > 0 && (
+              <div className="recent-projects">
+                {projects.slice(0, 4).map((project) => (
+                  <button
+                    key={project.id}
+                    onClick={() => onLoadProject(project.id)}
+                    className={`recent-project-btn ${project.id === activeProjectId ? 'active' : ''}`}
+                    title={`Open ${project.name}`}
+                  >
+                    <FolderOpen size={13} />
+                    <span>{project.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="project-info mt-2">
@@ -653,6 +711,103 @@ export default function Sidebar({
           font-size: 12px;
           color: var(--primary-color);
           font-weight: 500;
+          max-width: 210px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .project-manager {
+          background: rgba(255, 255, 255, 0.03);
+          border: 1px solid var(--border-color);
+          border-radius: 12px;
+          padding: 12px;
+        }
+
+        .project-name-input {
+          width: 100%;
+          background: var(--surface-color);
+          border: 1px solid var(--border-color);
+          border-radius: 10px;
+          color: white;
+          font-size: 13px;
+          padding: 10px;
+          outline: none;
+        }
+
+        .project-name-input:focus {
+          border-color: var(--primary-color);
+          box-shadow: 0 0 0 1px var(--primary-color);
+        }
+
+        .project-action-row {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+          margin-top: 8px;
+        }
+
+        .project-action-btn {
+          min-height: 34px;
+          border-radius: 9px;
+          border: 1px solid var(--border-color);
+          color: var(--text-secondary);
+          background: rgba(255, 255, 255, 0.04);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          font-size: 12px;
+          font-weight: 600;
+          transition: all 0.2s;
+        }
+
+        .project-action-btn:hover {
+          color: white;
+          border-color: rgba(255, 255, 255, 0.22);
+          background: rgba(255, 255, 255, 0.08);
+        }
+
+        .project-action-btn.primary {
+          color: white;
+          background: rgba(59, 130, 246, 0.18);
+          border-color: rgba(59, 130, 246, 0.32);
+        }
+
+        .recent-projects {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          margin-top: 10px;
+        }
+
+        .recent-project-btn {
+          width: 100%;
+          min-height: 32px;
+          border-radius: 9px;
+          color: var(--text-secondary);
+          background: rgba(255, 255, 255, 0.025);
+          border: 1px solid transparent;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 0 9px;
+          font-size: 12px;
+          text-align: left;
+        }
+
+        .recent-project-btn span {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .recent-project-btn:hover,
+        .recent-project-btn.active {
+          color: white;
+          background: rgba(139, 92, 246, 0.12);
+          border-color: rgba(139, 92, 246, 0.25);
         }
 
         .tools-wrapper {
