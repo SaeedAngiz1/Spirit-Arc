@@ -12,18 +12,21 @@ import {
   ChevronDown,
   ChevronUp,
   FileCode,
+  FileText,
   Download,
   Database,
   Layers,
   Layout,
   Archive,
   Minimize2,
-  Heart
+  Heart,
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { AIConfig, AIProviderType, DiagramNodeData } from '@/lib/ai/provider';
 import { Node, Edge } from 'reactflow';
 import JSZip from 'jszip';
+import { createSpecDownloadName } from '@/lib/ai/spec';
 
 export default function Sidebar({
   onGenerate,
@@ -55,6 +58,10 @@ export default function Sidebar({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isToolsCollapsed, setIsToolsCollapsed] = useState(false);
   const [isConfigCollapsed, setIsConfigCollapsed] = useState(true);
+  const [specMarkdown, setSpecMarkdown] = useState<string | null>(null);
+  const [specGeneratedAt, setSpecGeneratedAt] = useState<string | null>(null);
+  const [isSpecLoading, setIsSpecLoading] = useState(false);
+  const [specError, setSpecError] = useState<string | null>(null);
 
   const setProvider = (provider: AIProviderType) => {
     setConfig({ ...config, provider });
@@ -106,6 +113,52 @@ export default function Sidebar({
     a.href = url;
     a.download = `spirit-arc-project-${Date.now()}.zip`;
     a.click();
+  };
+
+  const handleGenerateSpec = async () => {
+    if (isSpecLoading || nodes.length === 0) return;
+
+    try {
+      setIsSpecLoading(true);
+      setSpecError(null);
+
+      const response = await fetch('/api/spec/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          diagram: {
+            nodes,
+            edges,
+            reasoning: reasoning || '',
+          },
+          config,
+        }),
+      });
+
+      const data = await response.json() as { markdown?: string; generatedAt?: string; error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || 'Spec generation failed');
+      }
+
+      setSpecMarkdown(data.markdown || '');
+      setSpecGeneratedAt(data.generatedAt || new Date().toISOString());
+    } catch (error: unknown) {
+      setSpecError(error instanceof Error ? error.message : 'Spec generation failed');
+    } finally {
+      setIsSpecLoading(false);
+    }
+  };
+
+  const handleDownloadMarkdown = () => {
+    if (!specMarkdown) return;
+
+    const blob = new Blob([specMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = createSpecDownloadName('Architecture Studio', specGeneratedAt ? new Date(specGeneratedAt) : new Date());
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -329,6 +382,37 @@ export default function Sidebar({
                     <FileCode size={16} />
                     Download ZIP
                   </button>
+                  <button
+                    onClick={handleGenerateSpec}
+                    className="action-btn spec mb-2"
+                    disabled={isSpecLoading || nodes.length === 0}
+                    title={nodes.length === 0 ? 'Add or generate nodes before creating a spec' : 'Generate technical spec'}
+                  >
+                    {isSpecLoading ? <Loader2 size={16} className="spin-icon" /> : <FileText size={16} />}
+                    {isSpecLoading ? 'Generating Spec' : 'Generate Spec'}
+                  </button>
+                  {(specMarkdown || specError) && (
+                    <div className="spec-panel">
+                      <div className="spec-panel-header">
+                        <div>
+                          <p className="label m-0">Technical Spec</p>
+                          {specGeneratedAt && (
+                            <span>{new Date(specGeneratedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                          )}
+                        </div>
+                        {specMarkdown && (
+                          <button onClick={handleDownloadMarkdown} className="spec-download-btn" title="Download Markdown">
+                            <Download size={13} />
+                          </button>
+                        )}
+                      </div>
+                      {specError ? (
+                        <p className="spec-error">{specError}</p>
+                      ) : (
+                        <pre className="spec-preview">{specMarkdown}</pre>
+                      )}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2 mb-2">
                     <button onClick={handleDownloadJSON} className="action-btn secondary">
                       <Download size={14} /> JSON
@@ -620,6 +704,12 @@ export default function Sidebar({
           color: var(--text-secondary);
         }
 
+        .action-btn:disabled {
+          opacity: 0.45;
+          cursor: not-allowed;
+          transform: none !important;
+        }
+
         .action-btn:hover {
           background: var(--surface-accent);
           color: var(--text-primary);
@@ -682,6 +772,80 @@ export default function Sidebar({
         .action-btn.secondary:hover {
           background: rgba(255, 255, 255, 0.08);
           border-color: var(--text-secondary);
+        }
+
+        .action-btn.spec {
+          background: rgba(59, 130, 246, 0.08);
+          color: #93c5fd;
+          border: 1px solid rgba(59, 130, 246, 0.18);
+          justify-content: center;
+          font-weight: 600;
+        }
+
+        .action-btn.spec:not(:disabled):hover {
+          background: rgba(59, 130, 246, 0.16);
+          color: white;
+          border-color: rgba(59, 130, 246, 0.45);
+        }
+
+        .spec-panel {
+          background: rgba(255, 255, 255, 0.03);
+          border: 1px solid var(--border-color);
+          border-radius: 12px;
+          margin-bottom: 10px;
+          overflow: hidden;
+        }
+
+        .spec-panel-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 10px 12px;
+          border-bottom: 1px solid var(--border-color);
+        }
+
+        .spec-panel-header span {
+          font-size: 10px;
+          color: var(--text-secondary);
+        }
+
+        .spec-download-btn {
+          width: 28px;
+          height: 28px;
+          border-radius: 8px;
+          color: var(--text-secondary);
+          background: rgba(255, 255, 255, 0.05);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .spec-download-btn:hover {
+          color: white;
+          background: var(--primary-color);
+        }
+
+        .spec-preview {
+          max-height: 170px;
+          overflow: auto;
+          padding: 12px;
+          color: var(--text-secondary);
+          font-size: 11px;
+          line-height: 1.5;
+          white-space: pre-wrap;
+          font-family: 'Fira Code', 'Courier New', monospace;
+        }
+
+        .spec-error {
+          padding: 12px;
+          color: #f87171;
+          font-size: 12px;
+          line-height: 1.5;
+        }
+
+        :global(.spin-icon) {
+          animation: spin 1s linear infinite;
         }
 
         .donation-btn {

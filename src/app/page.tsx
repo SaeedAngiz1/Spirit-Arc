@@ -80,7 +80,7 @@ function getErrorMessage(error: unknown) {
 const initialNodes: AppNode[] = [
   {
     id: 'hero',
-    data: { label: '🚀 Spirit Arc' },
+    data: { label: 'Spirit Arc' },
     position: { x: 250, y: 150 },
     style: {
       background: 'var(--primary-color)',
