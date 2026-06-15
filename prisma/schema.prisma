@@ -1,0 +1,117 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum ProjectRole {
+  EDITOR
+  VIEWER
+}
+
+enum SpecStatus {
+  PENDING
+  GENERATING
+  COMPLETED
+  FAILED
+}
+
+enum TaskKind {
+  DIAGRAM_GENERATION
+  SPEC_GENERATION
+}
+
+enum TaskStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+model Project {
+  id            String        @id @default(cuid())
+  ownerId       String
+  name          String
+  slug          String
+  roomId        String        @unique
+  description   String?
+  status        ProjectStatus @default(DRAFT)
+  canvasState   Json?
+  canvasVersion Int           @default(1)
+  lastOpenedAt  DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  members  ProjectMember[]
+  specs    ProjectSpec[]
+  taskRuns TaskRun[]
+
+  @@unique([ownerId, slug])
+  @@index([ownerId, status])
+  @@index([updatedAt])
+}
+
+model ProjectMember {
+  id        String      @id @default(cuid())
+  projectId String
+  userId    String?
+  email     String
+  role      ProjectRole @default(EDITOR)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, email])
+  @@index([userId])
+  @@index([email])
+}
+
+model ProjectSpec {
+  id            String     @id @default(cuid())
+  projectId     String
+  requestedById String
+  taskRunId     String?    @unique
+  title         String
+  content       String?    @db.Text
+  status        SpecStatus @default(PENDING)
+  error         String?    @db.Text
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  taskRun TaskRun? @relation(fields: [taskRunId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([requestedById])
+}
+
+model TaskRun {
+  id            String     @id @default(cuid())
+  projectId     String
+  requestedById String
+  kind          TaskKind
+  status        TaskStatus @default(QUEUED)
+  providerRunId String?    @unique
+  error         String?    @db.Text
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  spec    ProjectSpec?
+
+  @@index([projectId, createdAt])
+  @@index([requestedById, status])
+}
