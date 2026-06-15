@@ -67,6 +67,12 @@ The entire experience is wrapped in a "Frosted Obsidian" aesthetic. Every compon
 3. Enter your **API Key** (stored locally in session memory).
 4. For Ollama, ensure your base URL is set to `http://localhost:11434`.
 
+## Persistent Projects
+
+The Prisma/PostgreSQL foundation for saved projects, shared rooms, canvas
+snapshots, generated specs, and background task runs is documented in
+[`docs/ghost-ai-persistence.md`](docs/ghost-ai-persistence.md).
+
 ---
 
 ## 👨‍💻 Developed By
